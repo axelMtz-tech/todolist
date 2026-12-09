@@ -19,14 +19,6 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Entity(
     tableName = "tabla_tareas",
-    foreignKeys = [
-        ForeignKey(
-            entity = UsuarioEntity::class,
-            parentColumns = ["correo"],
-            childColumns = ["propietarioEmail"],
-            onDelete = ForeignKey.CASCADE
-        )
-    ],
     indices = [Index(value = ["propietarioEmail", "eliminada", "estado", "createdAt"])]
 )
 data class TareaEntity(
