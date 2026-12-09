@@ -90,6 +90,7 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
             TareasViewModel.Factory(TareaRepository(database, serverUserId))
         )[TareasViewModel::class.java]
         appSettingsRepository = AppSettingsRepository(this)
+        isCoveredDarkMode = LocalPreferences.isDarkMode(this)
 
         contenedorTareas = findViewById(R.id.contenedorTareas)
         tvProgreso = findViewById(R.id.tvProgresoTareas)
@@ -186,7 +187,9 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
                 lightSensorReading = String.format(Locale.getDefault(), "%.1f lx", lux)
                 if (lux < 10.0f && !isCoveredDarkMode) {
                     isCoveredDarkMode = true
-                    AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+                    lifecycleScope.launch {
+                        appSettingsRepository.setDarkMode(true)
+                    }
                     Toast.makeText(
                         this,
                         "Sensor de luz tapado (%.1f lx): Modo oscuro activado 🌙".format(lux),
@@ -194,7 +197,9 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
                     ).show()
                 } else if (lux >= 15.0f && isCoveredDarkMode) {
                     isCoveredDarkMode = false
-                    AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+                    lifecycleScope.launch {
+                        appSettingsRepository.setDarkMode(false)
+                    }
                     Toast.makeText(
                         this,
                         "Sensor de luz despejado (%.1f lx): Modo claro activado ☀️".format(lux),
