@@ -55,6 +55,39 @@ class TareaRepository(
         executor.execute {
             val result = captureResult {
                 if (serverUserId.isNotBlank()) {
+                    // 1. Subir tareas locales no sincronizadas
+                    val unSyncedLocal = database.tareaDao().tareasDeUsuario(correo)
+                    for (local in unSyncedLocal) {
+                        if (local.serverId.isNullOrBlank() && !local.eliminada) {
+                            val request = GuardarTareaRequest(
+                                title = local.titulo.trim(),
+                                userId = serverUserId,
+                                description = local.descripcion.trim().takeIf { it.isNotBlank() },
+                                completed = local.completada || local.estado == EstadoTarea.COMPLETADA.name,
+                                fechaHora = toIsoString(local.fechaHora),
+                                estado = local.estado,
+                                prioridad = local.prioridad,
+                                categoria = local.categoria.trim()
+                            )
+                            val created = runCatching { runBlocking { apiRepository.crearTarea(request) } }.getOrNull()
+                            if (created != null) {
+                                database.tareaDao().actualizarTarea(
+                                    id = local.id,
+                                    correo = correo,
+                                    titulo = local.titulo,
+                                    fechaHora = local.fechaHora,
+                                    completada = local.completada,
+                                    estado = local.estado,
+                                    prioridad = local.prioridad,
+                                    categoria = local.categoria,
+                                    descripcion = local.descripcion,
+                                    serverId = created.id
+                                )
+                            }
+                        }
+                    }
+
+                    // 2. Descargar y fusionar tareas del servidor
                     val remoteTasks = runBlocking { apiRepository.obtenerTareas(serverUserId) }
                     for (remote in remoteTasks) {
                         val estadoStr = if (remote.estado != null) mapEstado(remote.estado, remote.completed) else null
@@ -137,8 +170,8 @@ class TareaRepository(
                 TareaValidator.validar(tarea)
                 val correo = requireNotNull(tarea.propietarioEmail)
                 val localTask = database.tareaDao().buscarTarea(tarea.id, correo)
-                val serverId = tarea.serverId ?: localTask?.serverId
-                if (serverUserId.isNotBlank() && !serverId.isNullOrBlank()) {
+                var serverId = tarea.serverId ?: localTask?.serverId
+                if (serverUserId.isNotBlank()) {
                     val request = GuardarTareaRequest(
                         title = tarea.titulo.trim(),
                         userId = serverUserId,
@@ -149,7 +182,14 @@ class TareaRepository(
                         prioridad = tarea.prioridad,
                         categoria = tarea.categoria.trim()
                     )
-                    runCatching { runBlocking { apiRepository.actualizarTarea(serverId, request) } }
+                    if (!serverId.isNullOrBlank()) {
+                        runCatching { runBlocking { apiRepository.actualizarTarea(serverId, request) } }
+                    } else {
+                        val created = runCatching { runBlocking { apiRepository.crearTarea(request) } }.getOrNull()
+                        if (created != null) {
+                            serverId = created.id
+                        }
+                    }
                 }
                 check(database.tareaDao().actualizarTarea(
                     id = tarea.id,
