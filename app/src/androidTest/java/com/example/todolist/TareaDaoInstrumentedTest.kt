@@ -3,7 +3,6 @@ package com.example.todolist
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteConstraintException
-import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -134,7 +133,6 @@ class TareaDaoInstrumentedTest {
 
     @Test
     fun taskDescriptionIsStoredSearchedAndDeletedTasksCanBeRestored() {
-        createUser("ana@example.com")
         val taskId = database.tareaDao().insertarTarea(
             TareaEntity(
                 titulo = "Preparar entrega",
