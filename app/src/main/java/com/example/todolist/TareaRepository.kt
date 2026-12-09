@@ -122,8 +122,7 @@ class TareaRepository(
                         prioridad = tarea.prioridad,
                         categoria = tarea.categoria.trim()
                     )
-                    val created = runBlocking { apiRepository.crearTarea(request) }
-                    created.id
+                    runCatching { runBlocking { apiRepository.crearTarea(request) } }.getOrNull()?.id
                 } else null
                 database.tareaDao().insertarTarea(tarea.copy(serverId = serverId))
                 Unit
@@ -150,7 +149,7 @@ class TareaRepository(
                         prioridad = tarea.prioridad,
                         categoria = tarea.categoria.trim()
                     )
-                    runBlocking { apiRepository.actualizarTarea(serverId, request) }
+                    runCatching { runBlocking { apiRepository.actualizarTarea(serverId, request) } }
                 }
                 check(database.tareaDao().actualizarTarea(
                     id = tarea.id,
