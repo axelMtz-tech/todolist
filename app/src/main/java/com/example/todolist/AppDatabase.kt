@@ -296,7 +296,38 @@ abstract class AppDatabase : RoomDatabase() {
 
         internal val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                runCatching { db.execSQL("ALTER TABLE tabla_tareas ADD COLUMN serverId TEXT") }
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS tabla_tareas_v6 (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        titulo TEXT NOT NULL,
+                        fechaHora TEXT NOT NULL,
+                        completada INTEGER NOT NULL,
+                        estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+                        prioridad TEXT NOT NULL,
+                        categoria TEXT NOT NULL,
+                        propietarioEmail TEXT,
+                        createdAt INTEGER NOT NULL DEFAULT 0,
+                        descripcion TEXT NOT NULL DEFAULT '',
+                        eliminada INTEGER NOT NULL DEFAULT 0,
+                        serverId TEXT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO tabla_tareas_v6
+                        (id, titulo, fechaHora, completada, estado, prioridad, categoria, propietarioEmail, createdAt, descripcion, eliminada)
+                    SELECT id, titulo, fechaHora, completada, estado, prioridad, categoria, propietarioEmail, createdAt, descripcion, eliminada
+                    FROM tabla_tareas
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE tabla_tareas")
+                db.execSQL("ALTER TABLE tabla_tareas_v6 RENAME TO tabla_tareas")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_tabla_tareas_propietarioEmail_eliminada_estado_createdAt " +
+                        "ON tabla_tareas(propietarioEmail, eliminada, estado, createdAt)"
+                )
             }
         }
 
