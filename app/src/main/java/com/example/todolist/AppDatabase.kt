@@ -183,7 +183,7 @@ interface UsuarioDao {
     fun eliminarPorCorreo(correo: String): Int
 }
 
-@Database(entities = [TareaEntity::class, UsuarioEntity::class], version = 5, exportSchema = false)
+@Database(entities = [TareaEntity::class, UsuarioEntity::class], version = 6, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun tareaDao(): TareaDao
     abstract fun usuarioDao(): UsuarioDao
@@ -294,7 +294,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        fun migrations(): Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                runCatching { db.execSQL("ALTER TABLE tabla_tareas ADD COLUMN serverId TEXT") }
+            }
+        }
+
+        fun migrations(): Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 
         @Volatile
         private var INSTANCE: AppDatabase? = null
@@ -343,7 +349,8 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "db_todolist"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .fallbackToDestructiveMigration(true)
                     .addCallback(integrityCallback)
                     .build()
                 INSTANCE = instance
