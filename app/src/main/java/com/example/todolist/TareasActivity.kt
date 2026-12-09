@@ -18,6 +18,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.view.setPadding
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModelProvider
@@ -47,17 +48,21 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var sensorManager: SensorManager
     private var accelerometer: Sensor? = null
     private var gyroscope: Sensor? = null
+    private var lightSensor: Sensor? = null
     private var motionSensorsEnabled = false
     private var sensorListenersRegistered = false
     private var accelerometerListening = false
     private var gyroscopeListening = false
+    private var lightSensorListening = false
     private var lastSensorUiUpdateNanos = 0L
     private var accelerometerReading = "sin lectura"
     private var gyroscopeReading = "sin lectura"
-    private var motionFeedback = "Control desactivado."
+    private var lightSensorReading = "sin lectura"
+    private var isCoveredDarkMode = false
+    private var motionFeedback = "Control por sensores listo."
     private var tareasVisibles: List<TareaEntity> = emptyList()
     private var tareaEnfoqueId: Int? = null
-    private val gestureDetector = MotionGestureDetector()
+    private val gestureDetector = MotionGestureDetector(shakeThreshold = 13.0f, rotationThreshold = 2.0f)
     private var filtroActual: EstadoTarea? = null
     private var mostrandoPapelera = false
 
@@ -98,6 +103,7 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
         }
         accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         gyroscope = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+        lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT)
 
         findViewById<TextView>(R.id.tvSaludoUsuario).text = "Hola, $nombreUsuario 👋"
         findViewById<TextView>(R.id.tvFechaActual).text =
@@ -131,6 +137,7 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
     override fun onResume() {
         super.onResume()
         if (motionSensorsEnabled) registrarSensoresMovimiento()
+        registrarSensorLuz()
         if (::viewModel.isInitialized) {
             viewModel.refrescar()
         }
@@ -138,17 +145,16 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
 
     override fun onPause() {
         desregistrarSensoresMovimiento()
+        desregistrarSensorLuz()
         super.onPause()
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        if (!motionSensorsEnabled) return
-
-        val x = event.values[0]
-        val y = event.values[1]
-        val z = event.values[2]
         when (event.sensor.type) {
             Sensor.TYPE_ACCELEROMETER -> {
+                val x = event.values[0]
+                val y = event.values[1]
+                val z = event.values[2]
                 accelerometerReading = String.format(
                     Locale.getDefault(),
                     "%.1f, %.1f, %.1f m/s²",
@@ -156,11 +162,14 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
                     y,
                     z
                 )
-                if (gestureDetector.detectShake(x, y, z, event.timestamp / 1_000_000L)) {
-                    seleccionarTareaAleatoria()
+                if (motionSensorsEnabled && gestureDetector.detectShake(x, y, z, event.timestamp / 1_000_000L)) {
+                    eliminarTareaPorSacudida()
                 }
             }
             Sensor.TYPE_GYROSCOPE -> {
+                val x = event.values[0]
+                val y = event.values[1]
+                val z = event.values[2]
                 gyroscopeReading = String.format(
                     Locale.getDefault(),
                     "%.1f, %.1f, %.1f rad/s",
@@ -168,8 +177,29 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
                     y,
                     z
                 )
-                if (gestureDetector.detectRotation(x, y, z, event.timestamp / 1_000_000L)) {
+                if (motionSensorsEnabled && gestureDetector.detectRotation(x, y, z, event.timestamp / 1_000_000L)) {
                     recorrerTareasPendientes()
+                }
+            }
+            Sensor.TYPE_LIGHT -> {
+                val lux = event.values[0]
+                lightSensorReading = String.format(Locale.getDefault(), "%.1f lx", lux)
+                if (lux < 10.0f && !isCoveredDarkMode) {
+                    isCoveredDarkMode = true
+                    AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+                    Toast.makeText(
+                        this,
+                        "Sensor de luz tapado (%.1f lx): Modo oscuro activado 🌙".format(lux),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else if (lux >= 15.0f && isCoveredDarkMode) {
+                    isCoveredDarkMode = false
+                    AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+                    Toast.makeText(
+                        this,
+                        "Sensor de luz despejado (%.1f lx): Modo claro activado ☀️".format(lux),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         }
@@ -196,7 +226,7 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
             if (motionSensorsEnabled) {
                 motionSensorsEnabled = false
                 desregistrarSensoresMovimiento()
-                motionFeedback = "Control desactivado."
+                motionFeedback = "Control por movimiento desactivado."
                 btnModoMovimiento.setText(R.string.motion_enable)
             } else {
                 if (accelerometer == null && gyroscope == null) {
@@ -225,45 +255,55 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
         if (!sensorListenersRegistered) {
             motionSensorsEnabled = false
             btnModoMovimiento.setText(R.string.motion_enable)
-            motionFeedback = "No fue posible iniciar los sensores disponibles."
+            motionFeedback = "No fue posible iniciar los sensores de movimiento."
         } else {
-            val unavailable = buildList {
-                if (!accelerometerListening) add("acelerómetro")
-                if (!gyroscopeListening) add("giroscopio")
-            }
-            motionFeedback = if (unavailable.isEmpty()) {
-                "Activo: sacude para elegir una tarea y gira el teléfono para recorrer pendientes."
-            } else {
-                "Activo con disponibilidad parcial; no disponible: ${unavailable.joinToString()}."
-            }
+            motionFeedback = "Control activo: Sacude para mover a papelera, gira para recorrer tareas y tapa el sensor de luz para modo oscuro."
         }
         actualizarEstadoMovimiento()
     }
 
     private fun desregistrarSensoresMovimiento() {
         if (sensorListenersRegistered) {
-            sensorManager.unregisterListener(this)
+            accelerometer?.let { sensorManager.unregisterListener(this, it) }
+            gyroscope?.let { sensorManager.unregisterListener(this, it) }
             sensorListenersRegistered = false
         }
         accelerometerListening = false
         gyroscopeListening = false
     }
 
-    private fun seleccionarTareaAleatoria() {
-        val pendientes = tareasVisibles.filter { it.estado == EstadoTarea.PENDIENTE.name }
-        val siguiente = if (pendientes.size > 1) {
-            pendientes.filter { it.id != tareaEnfoqueId }.randomOrNull()
-        } else {
-            pendientes.firstOrNull()
+    private fun registrarSensorLuz() {
+        if (lightSensorListening) return
+        lightSensorListening = lightSensor?.let {
+            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+        } ?: false
+    }
+
+    private fun desregistrarSensorLuz() {
+        if (lightSensorListening) {
+            lightSensor?.let { sensorManager.unregisterListener(this, it) }
+            lightSensorListening = false
         }
-        if (siguiente == null) {
-            motionFeedback = "Sacudida detectada; no hay tareas pendientes visibles."
+    }
+
+    private fun eliminarTareaPorSacudida() {
+        val targetTask = tareasVisibles.firstOrNull { it.id == tareaEnfoqueId }
+            ?: tareasVisibles.firstOrNull()
+        if (targetTask == null) {
+            motionFeedback = "Sacudida detectada; no hay tareas visibles para eliminar."
+            Toast.makeText(this, "¡Sacudida detectada! No hay tareas para eliminar.", Toast.LENGTH_SHORT).show()
             actualizarEstadoMovimiento()
             return
         }
-        tareaEnfoqueId = siguiente.id
-        motionFeedback = "Sacudida detectada: tarea seleccionada al azar."
-        renderizarTareas(tareasVisibles)
+        motionFeedback = "Sacudida detectada: tarea '${targetTask.titulo}' movida a la papelera."
+        Toast.makeText(
+            this,
+            "¡Sacudida detectada! Tarea '${targetTask.titulo}' movida a la papelera 🗑️",
+            Toast.LENGTH_SHORT
+        ).show()
+        viewModel.eliminar(targetTask.id) { result ->
+            result.onSuccess { viewModel.refrescar() }
+        }
         actualizarEstadoMovimiento()
     }
 
@@ -271,44 +311,29 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
         val pendientes = tareasVisibles.filter { it.estado == EstadoTarea.PENDIENTE.name }
         if (pendientes.isEmpty()) {
             motionFeedback = "Giro detectado; no hay tareas pendientes visibles."
+            Toast.makeText(this, "¡Giro detectado! No hay tareas pendientes.", Toast.LENGTH_SHORT).show()
             actualizarEstadoMovimiento()
             return
         }
         val currentIndex = pendientes.indexOfFirst { it.id == tareaEnfoqueId }
         val next = pendientes[(currentIndex + 1) % pendientes.size]
         tareaEnfoqueId = next.id
-        motionFeedback = "Giro detectado: tarea pendiente siguiente."
+        motionFeedback = "Giro detectado: enfocando '${next.titulo}'."
+        Toast.makeText(this, "¡Giro detectado! Tarea enfocada: ${next.titulo} 🔄", Toast.LENGTH_SHORT).show()
         renderizarTareas(tareasVisibles)
         actualizarEstadoMovimiento()
     }
 
     private fun actualizarEstadoMovimiento() {
         if (!::tvEstadoMovimiento.isInitialized) return
-        val unavailable = buildList {
-            if ((motionSensorsEnabled && !accelerometerListening) ||
-                (!motionSensorsEnabled && accelerometer == null)
-            ) {
-                add("acelerómetro")
-            }
-            if ((motionSensorsEnabled && !gyroscopeListening) ||
-                (!motionSensorsEnabled && gyroscope == null)
-            ) {
-                add("giroscopio")
-            }
-        }
-        val availability = when {
-            unavailable.isEmpty() -> "Acelerómetro y giroscopio disponibles."
-            unavailable.size == 2 -> "No hay sensores de movimiento disponibles."
-            else -> "No disponible: ${unavailable.joinToString()}."
-        }
         tvEstadoMovimiento.text = buildString {
             append(motionFeedback)
-            append('\n')
-            append(availability)
             append("\nAcelerómetro: ")
-            append(if (motionSensorsEnabled) accelerometerReading else "desactivado")
+            append(if (motionSensorsEnabled && accelerometerListening) accelerometerReading else "desactivado")
             append("\nGiroscopio: ")
-            append(if (motionSensorsEnabled) gyroscopeReading else "desactivado")
+            append(if (motionSensorsEnabled && gyroscopeListening) gyroscopeReading else "desactivado")
+            append("\nSensor de Luz: ")
+            append(if (lightSensorListening) lightSensorReading else "sin sensor / desactivado")
         }
         actualizarTareaEnfoque()
     }
