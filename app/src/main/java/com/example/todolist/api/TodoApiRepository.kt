@@ -38,4 +38,18 @@ class TodoApiRepository(
 
     suspend fun eliminarTarea(id: String): Response<Unit> =
         service.eliminarTarea(id)
+
+    suspend fun obtenerGrupos(): Response<List<GrupoApi>> =
+        service.obtenerGrupos()
+
+    suspend fun crearGrupo(request: CrearGrupoRequest): Response<Unit> =
+        service.crearGrupo(request)
+
+    suspend fun actualizarGrupo(
+        id: String,
+        request: ActualizarGrupoRequest
+    ): Response<Unit> = service.actualizarGrupo(id, request)
+
+    suspend fun eliminarGrupo(id: String): Response<Unit> =
+        service.eliminarGrupo(id)
 }

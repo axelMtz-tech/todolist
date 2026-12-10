@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import java.io.IOException
 
 class TareasActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var correoUsuario: String
@@ -78,9 +79,15 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
             ?.takeIf { it.isNotBlank() }
             ?: correoUsuario.substringBefore("@").ifBlank { "Usuario" }
         val database = AppDatabase.obtenerBaseDatos(this)
+        val applicationContext = applicationContext
+        val taskOwnerEmail = correoUsuario
         viewModel = ViewModelProvider(
             this,
-            TareasViewModel.Factory(TareaRepository(database))
+            TareasViewModel.Factory(
+                TareaRepository(database) {
+                    LocalPreferences.backendUserId(applicationContext, taskOwnerEmail)
+                }
+            )
         )[TareasViewModel::class.java]
         appSettingsRepository = AppSettingsRepository(this)
 
@@ -117,6 +124,28 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
                 Toast.makeText(this, error, Toast.LENGTH_LONG).show()
                 viewModel.limpiarError()
             }
+        }
+        viewModel.syncStatus.observe(this) { status ->
+            val label = when (status.message) {
+                "loading" -> getString(R.string.task_sync_loading)
+                "success" -> getString(R.string.task_sync_success, status.synchronized)
+                "account" -> if (status.pending > 0) {
+                    getString(R.string.api_sync_unlinked)
+                } else {
+                    ""
+                }
+                "conflict" -> getString(R.string.api_sync_conflict, status.conflicts)
+                "network" -> getString(R.string.task_sync_network, status.pending)
+                "invalid" -> getString(R.string.task_sync_invalid, status.pending)
+                "configuration" -> getString(R.string.api_configuration_error)
+                "http" -> getString(R.string.task_sync_http, status.pending)
+                else -> if (status.pending > 0) {
+                    getString(R.string.api_sync_pending, status.pending)
+                } else {
+                    ""
+                }
+            }
+            findViewById<TextView>(R.id.tvEstadoSyncTareas).text = label
         }
         lifecycleScope.launch {
             appSettingsRepository.settings.collect { settings ->
@@ -556,6 +585,27 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
         var status = tarea?.estado?.let { value ->
             EstadoTarea.entries.firstOrNull { it.name == value }
         } ?: EstadoTarea.PENDIENTE
+        var selectedGroupId = tarea?.groupId
+        var selectedAssigneeIds = tarea?.assigneeIds.orEmpty()
+            .split(',')
+            .filter(String::isNotBlank)
+
+        val groupButton = view.findViewById<MaterialButton>(R.id.btnAsignarGrupo)
+        val membersButton = view.findViewById<MaterialButton>(R.id.btnAsignarMiembros)
+        fun renderAssignments() {
+            groupButton.text = if (selectedGroupId == null) "Grupo: ninguno" else "Grupo asignado"
+            membersButton.text = "Miembros asignados: ${selectedAssigneeIds.size}"
+        }
+        groupButton.setOnClickListener {
+            elegirGrupo(groupButton, selectedGroupId) { selectedGroupId = it; renderAssignments() }
+        }
+        membersButton.setOnClickListener {
+            elegirMiembros(membersButton, selectedAssigneeIds) {
+                selectedAssigneeIds = it
+                renderAssignments()
+            }
+        }
+        renderAssignments()
 
         val priorities = listOf(
             view.findViewById<MaterialButton>(R.id.btnPrioridadAlta) to "Alta",
@@ -621,7 +671,11 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
                     categoria = category,
                     propietarioEmail = correoUsuario,
                     createdAt = tarea?.createdAt ?: System.currentTimeMillis(),
-                    descripcion = description
+                    descripcion = description,
+                    backendTaskId = tarea?.backendTaskId,
+                    groupId = selectedGroupId,
+                    assigneeIds = selectedAssigneeIds.joinToString(","),
+                    syncPending = true
                 )
                 if (tarea == null) {
                     viewModel.crear(savedTask) { result ->
@@ -636,6 +690,124 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
             }
         }
         dialog.show()
+    }
+
+    private fun elegirGrupo(
+        button: MaterialButton,
+        selectedId: String?,
+        onSelected: (String?) -> Unit
+    ) {
+        if (LocalPreferences.backendUserId(this, correoUsuario) == null) {
+            Toast.makeText(
+                this,
+                "Vincula primero tu cuenta del servidor en Configuración.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        button.isEnabled = false
+        lifecycleScope.launch {
+            try {
+                val response = com.example.todolist.api.TodoApiRepository().obtenerGrupos()
+                if (!response.isSuccessful) {
+                    response.errorBody()?.close()
+                    mostrarError(IllegalStateException("No se pudieron cargar los grupos (HTTP ${response.code()})."))
+                    return@launch
+                }
+                val groups = response.body()
+                if (groups == null || groups.any { it.id.isNullOrBlank() || it.name.isNullOrBlank() }) {
+                    mostrarError(IllegalStateException("El servidor devolvió una respuesta de grupos inesperada."))
+                    return@launch
+                }
+                val labels = listOf("Sin grupo") + groups.map { it.name.orEmpty() }
+                val selectedIndex = selectedId?.let { id ->
+                    groups.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.plus(1)
+                } ?: 0
+                AlertDialog.Builder(this@TareasActivity)
+                    .setTitle("Asignar grupo")
+                    .setSingleChoiceItems(labels.toTypedArray(), selectedIndex) { dialog, index ->
+                        onSelected(if (index == 0) null else groups[index - 1].id)
+                        dialog.dismiss()
+                    }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: IOException) {
+                mostrarError(error)
+            } catch (error: IllegalArgumentException) {
+                mostrarError(error)
+            } catch (error: com.google.gson.JsonParseException) {
+                mostrarError(IllegalStateException("El servidor devolvió una respuesta de grupos inesperada.", error))
+            } catch (error: IllegalStateException) {
+                mostrarError(IllegalStateException("El servidor devolvió una respuesta de grupos inesperada.", error))
+            } finally {
+                button.isEnabled = true
+            }
+        }
+    }
+
+    private fun elegirMiembros(
+        button: MaterialButton,
+        selectedIds: List<String>,
+        onSelected: (List<String>) -> Unit
+    ) {
+        if (LocalPreferences.backendUserId(this, correoUsuario) == null) {
+            Toast.makeText(
+                this,
+                "Vincula primero tu cuenta del servidor en Configuración.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        button.isEnabled = false
+        lifecycleScope.launch {
+            try {
+                val response = com.example.todolist.api.TodoApiRepository().obtenerUsuarios()
+                if (!response.isSuccessful) {
+                    response.errorBody()?.close()
+                    mostrarError(IllegalStateException("No se pudieron cargar los miembros (HTTP ${response.code()})."))
+                    return@launch
+                }
+                val users = response.body()
+                if (users == null || users.any {
+                        it.id.isNullOrBlank() || it.name.isNullOrBlank() || it.email.isNullOrBlank()
+                    }
+                ) {
+                    mostrarError(IllegalStateException("El servidor devolvió una respuesta de miembros inesperada."))
+                    return@launch
+                }
+                val checked = BooleanArray(users.size) { users[it].id in selectedIds }
+                AlertDialog.Builder(this@TareasActivity)
+                    .setTitle("Asignar miembros")
+                    .setMultiChoiceItems(
+                        users.map { "${it.name.orEmpty()} (${it.email.orEmpty()})" }.toTypedArray(),
+                        checked
+                    ) { _, index, isChecked ->
+                        checked[index] = isChecked
+                    }
+                    .setPositiveButton("Guardar") { _, _ ->
+                        onSelected(
+                            users.indices.filter { checked[it] }
+                                .mapNotNull { users[it].id }
+                        )
+                    }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: IOException) {
+                mostrarError(error)
+            } catch (error: IllegalArgumentException) {
+                mostrarError(error)
+            } catch (error: com.google.gson.JsonParseException) {
+                mostrarError(IllegalStateException("El servidor devolvió una respuesta de miembros inesperada.", error))
+            } catch (error: IllegalStateException) {
+                mostrarError(IllegalStateException("El servidor devolvió una respuesta de miembros inesperada.", error))
+            } finally {
+                button.isEnabled = true
+            }
+        }
     }
 
     private fun guardarTarea(tarea: TareaEntity) {

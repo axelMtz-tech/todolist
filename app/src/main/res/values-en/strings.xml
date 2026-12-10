@@ -26,7 +26,7 @@
     <string name="api_check_action">Verify API and fetch tasks</string>
     <string name="api_idle">Read-only remote check; local tasks are not modified.</string>
     <string name="api_dialog_title">Server sign-in</string>
-    <string name="api_dialog_message">The app looks up the email with GET /users, checks credentials with POST /auth/login, then reads tasks from GET /users/{id}/tasks. The server does not use tokens or protect these routes. HTTP sends the password unencrypted: use it only on a trusted test network. The password is not saved.</string>
+    <string name="api_dialog_message">The app looks up the email with GET /users, checks credentials with POST /auth/login, then reads tasks from GET /users/{id}/tasks. Successful sign-in links the remote UUID for task sync; no password or token is stored. The server does not protect its routes. HTTP sends the password unencrypted: use it only on a trusted test network.</string>
     <string name="api_email_hint">Server email</string>
     <string name="api_password_hint">Server password</string>
     <string name="api_email_required">Enter the server account email.</string>
@@ -37,11 +37,33 @@
     <string name="api_login_http_error">The server rejected sign-in (HTTP %1$d).</string>
     <string name="api_login_rejected">The server reported invalid credentials.</string>
     <string name="api_tasks_http_error">The server rejected the task request (HTTP %1$d).</string>
-    <string name="api_success">Query succeeded (HTTP %1$d). Tasks: %2$d. Preview: %3$s. Local tasks were not changed.</string>
-    <string name="api_empty_success">Query succeeded (HTTP %1$d). This user has no remote tasks; local tasks were not changed.</string>
+    <string name="api_success">Query succeeded (HTTP %1$d). Tasks: %2$d. Preview: %3$s. Local data was kept; pending changes may sync.</string>
+    <string name="api_empty_success">Query succeeded (HTTP %1$d). This user has no remote tasks; local data was kept.</string>
     <string name="api_invalid_response">The server responded, but its format does not match the expected API.</string>
     <string name="api_connection_error">Could not reach the server. Check the URL, network, and backend availability; local data was not changed.</string>
     <string name="api_configuration_error">Set a valid HTTP or HTTPS URL in TODO_API_BASE_URL. HTTP is allowed only in the debug variant.</string>
+    <string name="api_retry_sync">Retry pending sync</string>
+    <string name="api_sync_unlinked">Link this account to the server to sync pending tasks.</string>
+    <string name="api_sync_success">Synchronized: %1$d. Pending: %2$d.</string>
+    <string name="api_sync_pending">%1$d changes remain pending; local data was kept.</string>
+    <string name="api_sync_conflict">There are %1$d HTTP 409 conflict(s). Local changes were kept; review and retry.</string>
+    <string name="groups_load">Load groups</string>
+    <string name="groups_create">Create group</string>
+    <string name="groups_name_hint">Group name</string>
+    <string name="groups_name_required">Enter a group name.</string>
+    <string name="groups_loading">Loading groups…</string>
+    <string name="groups_loaded">Groups loaded: %1$d.</string>
+    <string name="groups_empty">No groups are available.</string>
+    <string name="groups_created">Group created.</string>
+    <string name="groups_http_error">The groups API returned HTTP %1$d.</string>
+    <string name="groups_invalid_response">The groups response does not match the expected contract.</string>
+    <string name="groups_login_required">Link this account in “Verify API” before managing groups.</string>
+    <string name="groups_retry">Retry</string>
+    <string name="task_sync_loading">Syncing changes…</string>
+    <string name="task_sync_success">Synced: %1$d change(s) sent.</string>
+    <string name="task_sync_network">Offline: %1$d change(s) remain saved locally.</string>
+    <string name="task_sync_invalid">Unexpected response: %1$d change(s) remain saved locally.</string>
+    <string name="task_sync_http">The API rejected changes: %1$d remain pending.</string>
     <string-array name="settings_languages">
         <item>Español</item>
         <item>English</item>

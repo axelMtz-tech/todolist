@@ -58,4 +58,23 @@ interface TodoApiService {
     suspend fun eliminarTarea(
         @Path("id") id: String
     ): Response<Unit>
+
+    @GET("groups")
+    suspend fun obtenerGrupos(): Response<List<GrupoApi>>
+
+    @POST("groups")
+    suspend fun crearGrupo(
+        @Body request: CrearGrupoRequest
+    ): Response<Unit>
+
+    @PATCH("groups/{id}")
+    suspend fun actualizarGrupo(
+        @Path("id") id: String,
+        @Body request: ActualizarGrupoRequest
+    ): Response<Unit>
+
+    @DELETE("groups/{id}")
+    suspend fun eliminarGrupo(
+        @Path("id") id: String
+    ): Response<Unit>
 }

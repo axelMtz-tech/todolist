@@ -18,6 +18,8 @@ import androidx.appcompat.widget.SwitchCompat
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.lifecycleScope
 import com.example.todolist.api.InicioSesionRequest
+import com.example.todolist.api.CrearGrupoRequest
+import com.example.todolist.api.GrupoApi
 import com.example.todolist.api.TodoApiRepository
 import com.google.gson.JsonParseException
 import com.google.android.material.textfield.TextInputEditText
@@ -37,6 +39,14 @@ class ConfiguracionActivity : AppCompatActivity() {
     private lateinit var btnConsultarServidor: Button
     private lateinit var pbConsultaServidor: ProgressBar
     private lateinit var tvEstadoServidor: TextView
+    private lateinit var btnReintentarSync: Button
+    private lateinit var tvEstadoSync: TextView
+    private lateinit var btnGestionarGrupos: Button
+    private lateinit var btnCrearGrupo: Button
+    private lateinit var pbGrupos: ProgressBar
+    private lateinit var tvEstadoGrupos: TextView
+    private lateinit var contenedorGrupos: LinearLayout
+    private val api by lazy { TodoApiRepository() }
     private var loadingSettings = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,6 +66,13 @@ class ConfiguracionActivity : AppCompatActivity() {
         btnConsultarServidor = findViewById(R.id.btnConsultarServidor)
         pbConsultaServidor = findViewById(R.id.pbConsultaServidor)
         tvEstadoServidor = findViewById(R.id.tvEstadoServidor)
+        btnReintentarSync = findViewById(R.id.btnReintentarSync)
+        tvEstadoSync = findViewById(R.id.tvEstadoSync)
+        btnGestionarGrupos = findViewById(R.id.btnGestionarGrupos)
+        btnCrearGrupo = findViewById(R.id.btnCrearGrupo)
+        pbGrupos = findViewById(R.id.pbGrupos)
+        tvEstadoGrupos = findViewById(R.id.tvEstadoGrupos)
+        contenedorGrupos = findViewById(R.id.contenedorGrupos)
         spinnerLanguage = findViewById(R.id.spinnerIdioma)
         spinnerLanguage.adapter = ArrayAdapter.createFromResource(
             this,
@@ -73,6 +90,9 @@ class ConfiguracionActivity : AppCompatActivity() {
             startActivity(intent)
         }
         btnConsultarServidor.setOnClickListener { mostrarDialogoConsultaServidor() }
+        btnReintentarSync.setOnClickListener { reintentarSincronizacion() }
+        btnGestionarGrupos.setOnClickListener { cargarGrupos() }
+        btnCrearGrupo.setOnClickListener { mostrarDialogoCrearGrupo() }
 
         cargarConfiguracion()
     }
@@ -156,14 +176,20 @@ class ConfiguracionActivity : AppCompatActivity() {
                     return@launch
                 }
                 val user = users.firstOrNull {
-                    it.email.trim().lowercase(Locale.ROOT) == normalizedEmail
+                    it.email?.trim()?.lowercase(Locale.ROOT) == normalizedEmail
                 }
                 if (user == null) {
                     tvEstadoServidor.text = getString(R.string.api_user_not_found)
                     return@launch
                 }
+                val userId = user.id?.takeIf(String::isNotBlank)
+                val userName = user.name?.takeIf(String::isNotBlank)
+                if (userId == null || userName == null) {
+                    tvEstadoServidor.text = getString(R.string.api_invalid_response)
+                    return@launch
+                }
 
-                val login = api.iniciarSesion(InicioSesionRequest(user.name, password))
+                val login = api.iniciarSesion(InicioSesionRequest(userName, password))
                 if (!login.isSuccessful) {
                     login.errorBody()?.close()
                     tvEstadoServidor.text = getString(R.string.api_login_http_error, login.code())
@@ -178,8 +204,9 @@ class ConfiguracionActivity : AppCompatActivity() {
                     tvEstadoServidor.text = getString(R.string.api_login_rejected)
                     return@launch
                 }
+                LocalPreferences.saveBackendUserId(this@ConfiguracionActivity, normalizedEmail, userId)
 
-                val response = api.obtenerTareas(user.id)
+                val response = api.obtenerTareas(userId)
                 if (!response.isSuccessful) {
                     response.errorBody()?.close()
                     tvEstadoServidor.text = getString(R.string.api_tasks_http_error, response.code())
@@ -190,13 +217,18 @@ class ConfiguracionActivity : AppCompatActivity() {
                     tvEstadoServidor.text = getString(R.string.api_invalid_response)
                     return@launch
                 }
+                if (tasks.any { it.id.isNullOrBlank() || it.title.isNullOrBlank() }) {
+                    tvEstadoServidor.text = getString(R.string.api_invalid_response)
+                    return@launch
+                }
+                reintentarSincronizacion()
                 if (tasks.isEmpty()) {
                     tvEstadoServidor.text = getString(R.string.api_empty_success, response.code())
                 } else {
                     val preview = tasks.take(3).joinToString(" · ") { task ->
                         val state = task.estado?.takeIf { it.isNotBlank() }
                             ?: if (task.completed == true) "COMPLETADA" else "PENDIENTE"
-                        "${task.title} ($state)"
+                        "${task.title.orEmpty()} ($state)"
                     }
                     tvEstadoServidor.text =
                         getString(R.string.api_success, response.code(), tasks.size, preview)
@@ -218,6 +250,208 @@ class ConfiguracionActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun reintentarSincronizacion() {
+        val email = LocalPreferences.email(this).orEmpty().trim().lowercase(Locale.ROOT)
+        val userId = LocalPreferences.backendUserId(this, email)
+        if (userId == null) {
+            tvEstadoSync.text = getString(R.string.api_sync_unlinked)
+            return
+        }
+        btnReintentarSync.isEnabled = false
+        tvEstadoSync.text = getString(R.string.task_sync_loading)
+        val repository = TareaRepository(AppDatabase.obtenerBaseDatos(this)) { userId }
+        repository.reintentarSincronizacion(email) { summary ->
+            btnReintentarSync.isEnabled = true
+            tvEstadoSync.text = when {
+                summary.message == "conflict" -> getString(
+                    R.string.api_sync_conflict,
+                    summary.conflicts
+                )
+                summary.pending == 0 -> getString(
+                    R.string.api_sync_success,
+                    summary.synchronized,
+                    summary.pending
+                )
+                summary.message == "network" -> getString(
+                    R.string.task_sync_network,
+                    summary.pending
+                )
+                summary.message == "invalid" -> getString(
+                    R.string.task_sync_invalid,
+                    summary.pending
+                )
+                summary.message == "configuration" -> getString(R.string.api_configuration_error)
+                summary.message == "http" -> getString(R.string.task_sync_http, summary.pending)
+                else -> getString(R.string.api_sync_pending, summary.pending)
+            }
+            repository.close()
+        }
+    }
+
+    private fun mostrarDialogoCrearGrupo() {
+        val field = TextInputEditText(this).apply {
+            setSingleLine()
+            hint = getString(R.string.groups_name_hint)
+        }
+        val input = TextInputLayout(this).apply {
+            addView(field)
+            setPadding(
+                (24 * resources.displayMetrics.density).toInt(),
+                (8 * resources.displayMetrics.density).toInt(),
+                (24 * resources.displayMetrics.density).toInt(),
+                0
+            )
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.groups_create)
+            .setView(input)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.groups_create, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val name = field.text?.toString()?.trim().orEmpty()
+                if (name.isBlank()) {
+                    input.error = getString(R.string.groups_name_required)
+                    return@setOnClickListener
+                }
+                input.error = null
+                crearGrupo(name, dialog)
+            }
+        }
+        dialog.show()
+    }
+
+    private fun crearGrupo(name: String, dialog: AlertDialog) {
+        val email = LocalPreferences.email(this).orEmpty().trim().lowercase(Locale.ROOT)
+        val userId = LocalPreferences.backendUserId(this, email)
+        if (userId == null) {
+            tvEstadoGrupos.text = getString(R.string.groups_login_required)
+            return
+        }
+        setGroupLoading(true)
+        lifecycleScope.launch {
+            try {
+                val response = api.crearGrupo(CrearGrupoRequest(name, userId))
+                if (!response.isSuccessful) {
+                    response.errorBody()?.close()
+                    tvEstadoGrupos.text = getString(
+                        R.string.groups_http_error,
+                        response.code()
+                    )
+                    return@launch
+                }
+                tvEstadoGrupos.text = getString(R.string.groups_created)
+                dialog.dismiss()
+                val groupsResponse = api.obtenerGrupos()
+                if (!groupsResponse.isSuccessful) {
+                    groupsResponse.errorBody()?.close()
+                    tvEstadoGrupos.text = getString(
+                        R.string.groups_http_error,
+                        groupsResponse.code()
+                    )
+                    return@launch
+                }
+                val groups = groupsResponse.body()
+                if (groups == null || groups.any {
+                        it.id.isNullOrBlank() || it.name.isNullOrBlank()
+                    }
+                ) {
+                    tvEstadoGrupos.text = getString(R.string.groups_invalid_response)
+                    return@launch
+                }
+                renderizarGrupos(groups)
+                tvEstadoGrupos.text = getString(R.string.groups_loaded, groups.size)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: IOException) {
+                tvEstadoGrupos.text = getString(R.string.api_connection_error)
+            } catch (error: IllegalArgumentException) {
+                tvEstadoGrupos.text = getString(R.string.api_configuration_error)
+            } catch (error: JsonParseException) {
+                tvEstadoGrupos.text = getString(R.string.groups_invalid_response)
+            } catch (error: IllegalStateException) {
+                tvEstadoGrupos.text = getString(R.string.groups_invalid_response)
+            } finally {
+                if (!isDestroyed) setGroupLoading(false)
+            }
+        }
+    }
+
+    private fun cargarGrupos() {
+        if (LocalPreferences.backendUserId(
+                this,
+                LocalPreferences.email(this).orEmpty()
+            ) == null
+        ) {
+            tvEstadoGrupos.text = getString(R.string.groups_login_required)
+            return
+        }
+        setGroupLoading(true)
+        tvEstadoGrupos.text = getString(R.string.groups_loading)
+        lifecycleScope.launch {
+            try {
+                val response = api.obtenerGrupos()
+                if (!response.isSuccessful) {
+                    response.errorBody()?.close()
+                    tvEstadoGrupos.text = getString(R.string.groups_http_error, response.code())
+                    return@launch
+                }
+                val groups = response.body()
+                if (groups == null) {
+                    tvEstadoGrupos.text = getString(R.string.groups_invalid_response)
+                    return@launch
+                }
+                if (groups.any { it.id.isNullOrBlank() || it.name.isNullOrBlank() }) {
+                    tvEstadoGrupos.text = getString(R.string.groups_invalid_response)
+                    return@launch
+                }
+                renderizarGrupos(groups)
+                tvEstadoGrupos.text = if (groups.isEmpty()) {
+                    getString(R.string.groups_empty)
+                } else {
+                    getString(R.string.groups_loaded, groups.size)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: IOException) {
+                tvEstadoGrupos.text = getString(R.string.api_connection_error)
+            } catch (error: IllegalArgumentException) {
+                tvEstadoGrupos.text = getString(R.string.api_configuration_error)
+            } catch (error: JsonParseException) {
+                tvEstadoGrupos.text = getString(R.string.groups_invalid_response)
+            } catch (error: IllegalStateException) {
+                tvEstadoGrupos.text = getString(R.string.groups_invalid_response)
+            } finally {
+                if (!isDestroyed) setGroupLoading(false)
+            }
+        }
+    }
+
+    private fun renderizarGrupos(groups: List<GrupoApi>) {
+        contenedorGrupos.removeAllViews()
+        groups.forEach { group ->
+            val row = TextView(this).apply {
+                text = "${group.name.orEmpty()} · ${group.members?.size ?: group.memberIds?.size ?: 0} miembros"
+                setTextColor(getColor(R.color.text_primary))
+                textSize = 14f
+                setPadding(
+                    (8 * resources.displayMetrics.density).toInt(),
+                    (8 * resources.displayMetrics.density).toInt(),
+                    (8 * resources.displayMetrics.density).toInt(),
+                    (8 * resources.displayMetrics.density).toInt()
+                )
+            }
+            contenedorGrupos.addView(row)
+        }
+    }
+
+    private fun setGroupLoading(loading: Boolean) {
+        pbGrupos.visibility = if (loading) View.VISIBLE else View.GONE
+        btnGestionarGrupos.isEnabled = !loading
+        btnCrearGrupo.isEnabled = !loading
     }
 
     private fun cargarConfiguracion() {

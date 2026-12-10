@@ -227,6 +227,21 @@
             app:strokeColor="#00FB07"/>
     </LinearLayout>
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnAsignarGrupo"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="Grupo: ninguno" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnAsignarMiembros"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Miembros asignados: 0" />
+
     <!-- Botón Guardar -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnGuardarTareaDB"

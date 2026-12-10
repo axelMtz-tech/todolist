@@ -3,6 +3,7 @@ package com.example.todolist.api
 import com.example.todolist.BuildConfig
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import com.google.gson.GsonBuilder
 import java.net.URI
 import java.net.URISyntaxException
 
@@ -11,7 +12,9 @@ object RetrofitProvider {
         val baseUrl = validarBaseUrl(BuildConfig.TODO_API_BASE_URL)
         Retrofit.Builder()
             .baseUrl(baseUrl)
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(
+                GsonConverterFactory.create(GsonBuilder().serializeNulls().create())
+            )
             .build()
             .create(TodoApiService::class.java)
     }

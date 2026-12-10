@@ -44,7 +44,20 @@ data class TareaEntity(
     @ColumnInfo(defaultValue = "''")
     val descripcion: String = "",
     @ColumnInfo(defaultValue = "0")
-    val eliminada: Boolean = false
+    val eliminada: Boolean = false,
+    val backendTaskId: String? = null,
+    val groupId: String? = null,
+    @ColumnInfo(defaultValue = "''")
+    val assigneeIds: String = "",
+    @ColumnInfo(defaultValue = "1")
+    val syncPending: Boolean = true,
+    val syncError: String? = null
+)
+
+@Entity(tableName = "pending_task_deletions")
+data class TareaEliminacionPendiente(
+    @PrimaryKey val backendTaskId: String,
+    val ownerEmail: String
 )
 
 enum class EstadoTarea {
@@ -125,7 +138,11 @@ interface TareaDao {
             estado = :estado,
             prioridad = :prioridad,
             categoria = :categoria,
-            descripcion = :descripcion
+            descripcion = :descripcion,
+            groupId = :groupId,
+            assigneeIds = :assigneeIds,
+            syncPending = 1,
+            syncError = NULL
         WHERE id = :id AND propietarioEmail = :correo
         """
     )
@@ -138,21 +155,53 @@ interface TareaDao {
         estado: String,
         prioridad: String,
         categoria: String,
-        descripcion: String
+        descripcion: String,
+        groupId: String?,
+        assigneeIds: String
     ): Int
 
     @Query(
-        "UPDATE tabla_tareas SET eliminada = 1 WHERE id = :id AND propietarioEmail = :correo AND eliminada = 0"
+        "UPDATE tabla_tareas SET eliminada = 1, syncPending = 1, syncError = NULL WHERE id = :id AND propietarioEmail = :correo AND eliminada = 0"
     )
     fun moverAPapelera(id: Int, correo: String): Int
 
     @Query(
-        "UPDATE tabla_tareas SET eliminada = 0 WHERE id = :id AND propietarioEmail = :correo AND eliminada = 1"
+        "UPDATE tabla_tareas SET eliminada = 0, syncPending = 1, syncError = NULL WHERE id = :id AND propietarioEmail = :correo AND eliminada = 1"
     )
     fun restaurarTarea(id: Int, correo: String): Int
 
     @Query("DELETE FROM tabla_tareas WHERE id = :id AND propietarioEmail = :correo AND eliminada = 1")
     fun eliminarDefinitivamente(id: Int, correo: String): Int
+
+    @Query("SELECT * FROM tabla_tareas WHERE id = :id AND propietarioEmail = :correo LIMIT 1")
+    fun buscarPorId(id: Int, correo: String): TareaEntity?
+
+    @Query("SELECT * FROM tabla_tareas WHERE propietarioEmail = :correo AND syncPending = 1")
+    fun buscarPendientes(correo: String): List<TareaEntity>
+
+    @Query(
+        """
+        UPDATE tabla_tareas
+        SET backendTaskId = :backendTaskId, syncPending = :syncPending, syncError = :syncError
+        WHERE id = :id AND propietarioEmail = :correo
+        """
+    )
+    fun actualizarEstadoSync(
+        id: Int,
+        correo: String,
+        backendTaskId: String?,
+        syncPending: Boolean,
+        syncError: String?
+    ): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertarEliminacionPendiente(deletion: TareaEliminacionPendiente)
+
+    @Query("SELECT * FROM pending_task_deletions WHERE ownerEmail = :correo")
+    fun obtenerEliminacionesPendientes(correo: String): List<TareaEliminacionPendiente>
+
+    @Query("DELETE FROM pending_task_deletions WHERE backendTaskId = :backendTaskId AND ownerEmail = :correo")
+    fun eliminarEliminacionPendiente(backendTaskId: String, correo: String)
 }
 
 @Entity(
@@ -179,7 +228,11 @@ interface UsuarioDao {
     fun eliminarPorCorreo(correo: String): Int
 }
 
-@Database(entities = [TareaEntity::class, UsuarioEntity::class], version = 5, exportSchema = false)
+@Database(
+    entities = [TareaEntity::class, TareaEliminacionPendiente::class, UsuarioEntity::class],
+    version = 6,
+    exportSchema = false
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun tareaDao(): TareaDao
     abstract fun usuarioDao(): UsuarioDao
@@ -290,6 +343,24 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tabla_tareas ADD COLUMN backendTaskId TEXT")
+                db.execSQL("ALTER TABLE tabla_tareas ADD COLUMN groupId TEXT")
+                db.execSQL("ALTER TABLE tabla_tareas ADD COLUMN assigneeIds TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE tabla_tareas ADD COLUMN syncPending INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE tabla_tareas ADD COLUMN syncError TEXT")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS pending_task_deletions (
+                        backendTaskId TEXT NOT NULL PRIMARY KEY,
+                        ownerEmail TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -337,7 +408,13 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "db_todolist"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                ).addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6
+                )
                     .addCallback(integrityCallback)
                     .build()
                 INSTANCE = instance

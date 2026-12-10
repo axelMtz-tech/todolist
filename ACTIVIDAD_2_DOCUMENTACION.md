@@ -345,7 +345,7 @@ lifecycleScope.launch {
 }
 ```
 
-Esta consulta es de solo lectura y no cambia Room. Las funciones CRUD Retrofit usan UUID String y los campos reales del backend; la interfaz de gestión de tareas sigue usando Room y no realiza sincronización automática.
+La consulta de tareas sigue siendo de solo lectura, pero el login exitoso vincula el UUID remoto con la cuenta local (sin guardar contraseña ni token). El registro local intenta `POST /users`; si el backend no está disponible, la cuenta local se conserva y puede vincularse después desde Configuración. El CRUD de tareas continúa escribiendo primero en Room y sincroniza de forma asíncrona con el backend.
 
 # 4. Contrato conocido del backend
 
@@ -416,6 +416,23 @@ Ejemplo abreviado:
 
 Estados aceptados: `PENDIENTE`, `EN_PROGRESO`, `COMPLETADA`; `completed` debe coincidir con `COMPLETADA`. `fechaHora` admite vacío o fecha ISO; la prioridad es una etiqueta no vacía, con `MEDIA` por defecto. Los campos extendidos permiten conservar los datos de las tareas de la app.
 
+## 4.4 Grupos y asignaciones
+
+| Método | Ruta | Uso |
+|---|---|---|
+| `GET` | `/groups` | Listar grupos |
+| `POST` | `/groups` | Crear un grupo con `{name,userId}` |
+| `PATCH` | `/groups/{id}` | Actualizar campos del grupo |
+| `DELETE` | `/groups/{id}` | Eliminar un grupo |
+
+Los IDs de grupo, miembro y asignación son UUID representados como `String`. Android interpreta los grupos con `id`, `name` y, si están presentes, `memberIds` o `members`. El panel de Configuración permite listar/crear grupos; el editor de tareas permite seleccionar un `groupId` y varios `assigneeIds`, que se envían en POST/PATCH de tareas. No se asume una ruta de membresía separada porque el contrato disponible no especifica una.
+
+## 4.5 Caché, reintentos y papelera
+
+Room es la fuente local. Cada operación de tarea actualiza primero Room y deja `syncPending` hasta que el servidor responda con éxito; los errores de red, cuerpos inesperados y conflictos HTTP 409 se muestran como estado y conservan la tarea para reintento desde Configuración o al volver a abrir Tareas. La cola de borrados definitivos conserva el UUID remoto aunque la fila local se haya eliminado. Los HTTP 404 al borrar se consideran ya eliminados.
+
+El backend no define estado de papelera: al mover una tarea a la papelera se usa `DELETE /tasks/{id}`; al restaurarla, si ese borrado ya se confirmó, se crea una nueva tarea remota con `POST /tasks`. La descripción, prioridad, categoría, estado y asignaciones locales se conservan.
+
 **Límite de seguridad:** el login no otorga autorización; el servidor no valida propiedad de las tareas con una sesión. El verificador Android usa el login solo para validar credenciales y luego consulta por UUID. No debe interpretarse como protección de datos ni desplegarse como una API privada/segura.
 
 # 5. Cómo ejecutar y probar
@@ -423,11 +440,11 @@ Estados aceptados: `PENDIENTE`, `EN_PROGRESO`, `COMPLETADA`; `completed` debe co
 1. Abrir el proyecto Android y configurar `TODO_API_BASE_URL` con la URL base HTTP local del backend (terminada en `/`); no incluir credenciales en la URL.
 2. Ejecutar `testDebugUnitTest` y compilar `assembleDebug`.
 3. En **Configuración > Tareas**, elegir **Verificar API y consultar tareas** e ingresar el correo y la contraseña de una cuenta registrada en el backend.
-4. La app normaliza el correo, busca el usuario por `GET /users`, envía `POST /auth/login` con `{name,password}` y, si `success` es `true`, consulta `GET /users/{id}/tasks`. Muestra carga, errores HTTP/red, rechazo de credenciales, lista vacía o títulos/estados de tareas.
-5. Esta comprobación remota es de solo lectura. No guarda la contraseña ni modifica Room. No hay token, ni autorización de rutas.
+4. La app normaliza el correo, busca el usuario por `GET /users`, envía `POST /auth/login` con `{name,password}` y, si `success` es `true`, consulta `GET /users/{id}/tasks` y vincula el UUID remoto a la cuenta local. Muestra carga, errores HTTP/red, rechazo de credenciales, lista vacía o títulos/estados de tareas.
+5. Desde **Configuración > Tareas**, se pueden reintentar operaciones pendientes y listar/crear grupos. En el editor de tareas, los grupos y usuarios remotos se pueden asignar a una tarea.
 
 La URL configurada y una cuenta válida del backend son necesarias para obtener éxito. El backend no forma parte de este repositorio Android; sin esos recursos se pueden verificar compilación, pruebas unitarias y manejo de respuestas, pero no una respuesta HTTP real.
 
 # 6. Estado y limitación del proyecto
 
-La aplicación usa Room para las cuentas y tareas locales. Retrofit permite comprobar credenciales y consultar tareas remotas desde Configuración, sin cambiar la fuente local ni guardar la contraseña. Aunque `TodoApiRepository` declara llamadas CRUD, esas operaciones todavía no están conectadas a los botones CRUD de tareas; esta versión no sincroniza automáticamente. El backend tampoco protege las rutas con autenticación/token.
+La aplicación usa Room para las cuentas y tareas locales; Retrofit conecta el CRUD visible con el backend usando sincronización local-first y reintentos. La contraseña solo se transmite en registro/login y no se conserva; el `access` opcional no se utiliza como token. Los grupos se listan/crean desde Configuración y se asignan con `groupId`/`assigneeIds` al guardar tareas. El backend tampoco protege las rutas con autenticación/token.

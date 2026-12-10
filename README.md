@@ -21,7 +21,7 @@ Aplicación Android en Kotlin para administrar tareas y preferencias. La interfa
 
 ## Descripción y papelera de tareas
 
-Cada tarea puede incluir una descripción opcional de hasta 500 caracteres, que se conserva en Room y aparece en su tarjeta. Eliminar una tarea la marca en la papelera en lugar de borrar la fila; desde **Abrir papelera** se puede restaurar o confirmar su eliminación permanente. La papelera y las tareas activas siguen asociadas a la cuenta local. La migración Room 4→5 añade ambos campos con valores predeterminados compatibles con las tareas ya guardadas. Esta capa no sincroniza la descripción ni el estado de papelera con la API.
+Cada tarea puede incluir una descripción opcional de hasta 500 caracteres, que se conserva en Room y aparece en su tarjeta. Eliminar una tarea la marca en la papelera en lugar de borrar la fila; desde **Abrir papelera** se puede restaurar o confirmar su eliminación permanente. La papelera y las tareas activas siguen asociadas a la cuenta local. Las migraciones Room 4→5 y 5→6 conservan las tareas existentes, añaden la descripción/papelera y preparan el estado de sincronización, respectivamente.
 
 ## Compilar y probar
 
@@ -31,17 +31,20 @@ En Windows, desde la raíz del proyecto:
 $env:TODO_API_BASE_URL = "http://<host-de-pruebas>:3000/"
 .\gradlew.bat testDebugUnitTest
 .\gradlew.bat assembleDebug
+.\gradlew.bat connectedDebugAndroidTest
 ```
 
-El APK de depuración se genera en `app/build/outputs/apk/debug/app-debug.apk`. Instalarlo y probar el control con un teléfono físico permite verificar los sensores reales; un emulador puede no proporcionar ambas lecturas.
+La prueba instrumentada requiere un dispositivo o emulador conectado. El APK de depuración se genera en `app/build/outputs/apk/debug/app-debug.apk`. Instalarlo y probar el control con un teléfono físico permite verificar los sensores reales; un emulador puede no proporcionar ambas lecturas.
 
 ## API y persistencia local
 
-Room sigue siendo la fuente de las cuentas y tareas locales; Preferences DataStore conserva ajustes. En **Configuración > Tareas**, “Verificar API y consultar tareas” normaliza el correo y busca el usuario por `GET /users`, envía `POST /auth/login` con `{name,password}` y, si `{success:true}`, hace `GET /users/{id}/tasks`. Muestra carga, errores HTTP, credenciales rechazadas, éxito/vacío y una muestra de títulos/estados reales. Es una consulta de solo lectura: no sincroniza ni reemplaza datos Room.
+Room es la fuente de las tareas locales y caché de escritura; Preferences DataStore conserva ajustes. Al crear, editar, mover a papelera, restaurar o eliminar definitivamente, el cambio local se guarda primero. Las tareas se envían después con `POST/PATCH/DELETE /tasks`; si no hay red, la respuesta es inesperada o hay HTTP 409, Room conserva el cambio pendiente y lo reintenta al abrir Tareas, al modificar una tarea o desde **Configuración > Tareas > Reintentar sincronización pendiente**. La papelera no existe en el contrato remoto: mover una tarea a papelera la elimina remotamente y restaurarla crea otra tarea remota; los borrados permanentes pendientes quedan en una cola local hasta confirmarse.
+
+Para vincular la cuenta, el registro intenta `POST /users`; también se puede verificar manualmente desde Configuración: busca el usuario por `GET /users`, envía `POST /auth/login` con `{name,password}` y consulta `GET /users/{id}/tasks`. Tras el login correcto, conserva solo el UUID del usuario remoto (nunca contraseña ni token), y el botón de reintento sincroniza las operaciones Room pendientes. En el editor de tareas se pueden seleccionar grupos y miembros remotos; Configuración permite listar y crear grupos.
 
 Los IDs de usuario y tarea del backend son UUID en forma de String. El login responde `{success:boolean}` y puede incluir `access`, pero no se emite ni utiliza un token de autorización. `GET /users` y las rutas de tareas no están protegidas por el backend: el login solo verifica credenciales y no restringe el acceso posterior. No uses este servidor en producción ni en redes no confiables.
 
-La URL no se incluye en el repositorio. Antes de compilar, configura la URL base del backend (debe terminar en `/`) mediante `TODO_API_BASE_URL` o `-PtodoApiBaseUrl=...`. La variante `debug` permite HTTP para el servidor local de pruebas; HTTP expone la contraseña sin cifrado y debe usarse solo en una red confiable. La variante `release` no permite HTTP. El backend no está incluido aquí.
+La URL no se incluye en el repositorio. Antes de compilar, configura la URL base del backend (debe terminar en `/`) mediante `TODO_API_BASE_URL` o `-PtodoApiBaseUrl=...`. La variante `debug` permite HTTP para el servidor local de pruebas; HTTP expone la contraseña sin cifrado y debe usarse solo en una red confiable. No se fuerza HTTPS en LAN debug. La variante `release` no permite HTTP. El backend no está incluido aquí.
 
 ## Evidencia pendiente para la entrega
 

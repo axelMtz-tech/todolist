@@ -11,6 +11,15 @@ class TareasViewModel(private val repository: TareaRepository) : ViewModel() {
     val tareas: LiveData<List<TareaEntity>> = mutableTareas
     private val mutableError = MutableLiveData<String?>()
     val error: LiveData<String?> = mutableError
+    private val mutableSyncStatus = MutableLiveData<SyncSummary>()
+    val syncStatus: LiveData<SyncSummary> = mutableSyncStatus
+
+    init {
+        repository.setSyncStatusListener { status ->
+            mutableSyncStatus.value = status
+            if (status.message != "loading") actualizarLista()
+        }
+    }
 
     private var correo = ""
     private var filtroEstado: EstadoTarea? = null
@@ -22,6 +31,7 @@ class TareasViewModel(private val repository: TareaRepository) : ViewModel() {
     fun iniciar(correoUsuario: String) {
         correo = correoUsuario.trim().lowercase(Locale.ROOT)
         actualizarLista()
+        repository.reintentarSincronizacion(correo) { }
     }
 
     fun filtrarPor(estado: EstadoTarea?) {

@@ -14,20 +14,27 @@ object LocalPreferences {
     private const val PREFERENCES = "preferencias_todolist"
     private const val KEY_EMAIL = "correo_sesion"
     private const val KEY_NAME = "nombre_sesion"
+    private const val KEY_API_USER_ID = "api_user_id"
+    private const val KEY_API_USER_EMAIL = "api_user_email"
     private const val KEY_DARK_MODE = "modo_oscuro"
     private const val KEY_SHOW_COMPLETED = "mostrar_completadas"
 
     fun saveSession(context: Context, user: UsuarioEntity) {
-        preferences(context).edit()
+        val editor = preferences(context).edit()
             .putString(KEY_EMAIL, user.correo)
             .putString(KEY_NAME, user.nombre)
-            .apply()
+        if (email(context) != user.correo) {
+            editor.remove(KEY_API_USER_ID).remove(KEY_API_USER_EMAIL)
+        }
+        editor.apply()
     }
 
     fun clearSession(context: Context) {
         preferences(context).edit()
             .remove(KEY_EMAIL)
             .remove(KEY_NAME)
+            .remove(KEY_API_USER_ID)
+            .remove(KEY_API_USER_EMAIL)
             .apply()
     }
 
@@ -36,6 +43,20 @@ object LocalPreferences {
 
     fun name(context: Context): String? =
         preferences(context).getString(KEY_NAME, null)
+
+    fun saveBackendUserId(context: Context, email: String, userId: String) {
+        preferences(context).edit()
+            .putString(KEY_API_USER_ID, userId)
+            .putString(KEY_API_USER_EMAIL, email.trim().lowercase(java.util.Locale.ROOT))
+            .apply()
+    }
+
+    fun backendUserId(context: Context, email: String): String? {
+        val prefs = preferences(context)
+        val normalizedEmail = email.trim().lowercase(java.util.Locale.ROOT)
+        return prefs.getString(KEY_API_USER_ID, null)
+            ?.takeIf { prefs.getString(KEY_API_USER_EMAIL, null) == normalizedEmail }
+    }
 
     fun isDarkMode(context: Context): Boolean =
         preferences(context).getBoolean(KEY_DARK_MODE, false)

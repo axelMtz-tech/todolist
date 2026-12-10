@@ -91,7 +91,9 @@ class TareaDaoInstrumentedTest {
                 estado = EstadoTarea.PENDIENTE.name,
                 prioridad = "Media",
                 categoria = "Escuela",
-                descripcion = ""
+                descripcion = "",
+                groupId = null,
+                assigneeIds = ""
             )
         )
         assertEquals(
@@ -105,7 +107,9 @@ class TareaDaoInstrumentedTest {
                 estado = EstadoTarea.PENDIENTE.name,
                 prioridad = "Media",
                 categoria = "Escuela",
-                descripcion = "Actualizada"
+                descripcion = "Actualizada",
+                groupId = null,
+                assigneeIds = ""
             )
         )
         assertEquals(
@@ -243,7 +247,7 @@ class TareaDaoInstrumentedTest {
             context,
             AppDatabase::class.java,
             databaseName
-        ).addMigrations(AppDatabase.MIGRATION_4_5).build()
+        ).addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6).build()
         try {
             val migratedTask = migratedDatabase.tareaDao().buscarTareas(
                 "ana@example.com",
@@ -255,10 +259,51 @@ class TareaDaoInstrumentedTest {
             assertEquals("Tarea existente", migratedTask.titulo)
             assertEquals("", migratedTask.descripcion)
             assertFalse(migratedTask.eliminada)
+            assertTrue(migratedTask.syncPending)
+            assertEquals(null, migratedTask.backendTaskId)
+            assertEquals("", migratedTask.assigneeIds)
         } finally {
             migratedDatabase.close()
             context.deleteDatabase(databaseName)
         }
+
+    }
+
+    @Test
+    fun assignmentChangesAreStoredLocallyAndRemainQueuedForSync() {
+        createUser("ana@example.com")
+        val taskId = insertTask(
+            "Tarea compartida",
+            "ana@example.com",
+            EstadoTarea.PENDIENTE,
+            "Media",
+            1
+        ).toInt()
+        val groupId = "dc6b6ce2-6d3c-4c48-bdf0-ef06b5fa4286"
+        val memberId = "41927e60-4db4-4d81-a363-9391163a28e2"
+
+        assertEquals(
+            1,
+            database.tareaDao().actualizarTarea(
+                id = taskId,
+                correo = "ana@example.com",
+                titulo = "Tarea compartida",
+                fechaHora = "2026-11-09",
+                completada = false,
+                estado = EstadoTarea.PENDIENTE.name,
+                prioridad = "Media",
+                categoria = "Escuela",
+                descripcion = "Con descripción local",
+                groupId = groupId,
+                assigneeIds = memberId
+            )
+        )
+
+        val updated = database.tareaDao().buscarPorId(taskId, "ana@example.com")
+            ?: throw AssertionError("La tarea debe seguir en Room.")
+        assertEquals(groupId, updated.groupId)
+        assertEquals(memberId, updated.assigneeIds)
+        assertTrue(updated.syncPending)
     }
 
     @Test

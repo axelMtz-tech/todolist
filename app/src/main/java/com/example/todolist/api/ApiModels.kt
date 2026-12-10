@@ -1,9 +1,9 @@
 package com.example.todolist.api
 
 data class UsuarioApi(
-    val id: String,
-    val name: String,
-    val email: String,
+    val id: String?,
+    val name: String?,
+    val email: String?,
     val photoUrl: String? = null
 )
 
@@ -32,9 +32,9 @@ data class ActualizarUsuarioRequest(
 )
 
 data class TareaApi(
-    val id: String,
-    val title: String,
-    val userId: String,
+    val id: String?,
+    val title: String?,
+    val userId: String?,
     val description: String? = null,
     val completed: Boolean? = null,
     val fechaHora: String? = null,
@@ -68,4 +68,22 @@ data class ActualizarTareaRequest(
     val categoria: String? = null,
     val groupId: String? = null,
     val assigneeIds: List<String>? = null
+)
+
+data class GrupoApi(
+    val id: String?,
+    val name: String?,
+    val userId: String? = null,
+    val memberIds: List<String>? = null,
+    val members: List<UsuarioApi>? = null
+)
+
+data class CrearGrupoRequest(
+    val name: String,
+    val userId: String
+)
+
+data class ActualizarGrupoRequest(
+    val name: String? = null,
+    val memberIds: List<String>? = null
 )
