@@ -1,48 +1,97 @@
-# Lista de tareas (Android)
+##TodoList
 
-Aplicación Android en Kotlin para administrar tareas y preferencias. La interfaz se implementa con Activities y layouts XML; las tareas y cuentas locales usan Room, las preferencias usan Preferences DataStore y el proyecto incluye un cliente Retrofit/Gson.
+-- ¿Qué es y para qué sirve?--
 
-## Funciones
+TodoList es una app desarrollada en Android Studio y esta diseñada para resolver una problemática muy común para todos, la organización del tiempo.
 
-- Registro e inicio de sesión local, y tareas asociadas a la cuenta.
-- CRUD local de tareas con descripción opcional (hasta 500 caracteres), validación de título, prioridad, categoría y estados pendiente, en progreso y completada.
-- Papelera local: eliminar mueve una tarea a estado restaurable; desde la papelera se puede restaurar o eliminar definitivamente.
-- Búsqueda, filtros, orden, barra de progreso y opción para ocultar tareas completadas.
-- Preferencias persistentes: tema, idioma, notificaciones y visibilidad de tareas completadas.
-- **Control por movimiento** en la pantalla de tareas: al activarlo, el acelerómetro detecta una sacudida para enfocar aleatoriamente una tarea pendiente visible; el giroscopio detecta una rotación rápida para recorrer las tareas pendientes visibles. La tarea enfocada se resalta y no cambia su estado automáticamente. El panel muestra lecturas de ambos sensores y su disponibilidad. Si falta uno, la acción del otro sensor sigue disponible; si faltan ambos, la función informa que no puede activarse. No requiere permisos. Las lecturas se detienen al salir de la pantalla.
+La Aplicación Permite:
 
-## Estructura principal
+- Registrar Usuarios
+- Iniciar / Cerrar Sesión 
+- Crear / Editar / Eliminar Tareas
+- Clasificar tareas por Categorías
+- Configurar Preferencias 
 
-- `TareasActivity.kt`, `TareasViewModel.kt`, `TareaRepository.kt`: presentación, filtros y operaciones de tareas.
-- `AppDatabase.kt`, `TareaValidator.kt`: persistencia Room y validación.
-- `AppSettingsRepository.kt`, `ConfiguracionActivity.kt`: preferencias persistentes y configuración.
-- `api/`: modelos, servicio Retrofit y repositorio HTTP.
-- `MotionGestureDetector.kt`: umbrales y enfriamiento de gestos, aislados para pruebas unitarias.
 
-## Descripción y papelera de tareas
+-- Requisitos Previos de Desarrollo --
 
-Cada tarea puede incluir una descripción opcional de hasta 500 caracteres, que se conserva en Room y aparece en su tarjeta. Eliminar una tarea la marca en la papelera en lugar de borrar la fila; desde **Abrir papelera** se puede restaurar o confirmar su eliminación permanente. La papelera y las tareas activas siguen asociadas a la cuenta local. La migración Room 4→5 añade ambos campos con valores predeterminados compatibles con las tareas ya guardadas. Esta capa no sincroniza la descripción ni el estado de papelera con la API.
+1. Version de Android Studio: Rabbit 2 // 2026.2.2
 
-## Compilar y probar
 
-En Windows, desde la raíz del proyecto:
 
-```powershell
-$env:TODO_API_BASE_URL = "http://<host-de-pruebas>:3000/"
-.\gradlew.bat testDebugUnitTest
-.\gradlew.bat assembleDebug
-```
+-- Configuración Para Pruebas e Instalación
 
-El APK de depuración se genera en `app/build/outputs/apk/debug/app-debug.apk`. Instalarlo y probar el control con un teléfono físico permite verificar los sensores reales; un emulador puede no proporcionar ambas lecturas.
+- Clonar Repositorio en Android Studio: https://github.com/axelMtz-tech/todolist .
+- Descargar Archivos Para el Servidor y Seguir los pasos del README.md ubicado en esa carpeta.
+- Ingresar a la dirección del servidor según la Ip asignada por la red Ejemplo: http://192.x.x.x:3000/users para asegurar la connexion del servidor.
+- Después modifica el archivo en la Linea donde se encuentra la constante para la URL desde donde muestra la Ip (Solamente Cambia la Ip por la que te asigno la red).
+- Guarda Cambios
 
-## API y persistencia local
+- Después dirigirte al apartado de build, se despliega un pequeño menu selecciona Generate Bundles or APKs y seleccionas APKs, se generara el APK una vez generado te aparece un recuadro o caja de dialogo donde te aparece la palabra locate que si lo presionas te lleva a la ubicación del archivo que puedes enviar a un dispositivo móvil.
 
-Room sigue siendo la fuente de las cuentas y tareas locales; Preferences DataStore conserva ajustes. En **Configuración > Tareas**, “Verificar API y consultar tareas” normaliza el correo y busca el usuario por `GET /users`, envía `POST /auth/login` con `{name,password}` y, si `{success:true}`, hace `GET /users/{id}/tasks`. Muestra carga, errores HTTP, credenciales rechazadas, éxito/vacío y una muestra de títulos/estados reales. Es una consulta de solo lectura: no sincroniza ni reemplaza datos Room.
 
-Los IDs de usuario y tarea del backend son UUID en forma de String. El login responde `{success:boolean}` y puede incluir `access`, pero no se emite ni utiliza un token de autorización. `GET /users` y las rutas de tareas no están protegidas por el backend: el login solo verifica credenciales y no restringe el acceso posterior. No uses este servidor en producción ni en redes no confiables.
+-- Arquitectura y Componentes --
 
-La URL no se incluye en el repositorio. Antes de compilar, configura la URL base del backend (debe terminar en `/`) mediante `TODO_API_BASE_URL` o `-PtodoApiBaseUrl=...`. La variante `debug` permite HTTP para el servidor local de pruebas; HTTP expone la contraseña sin cifrado y debe usarse solo en una red confiable. La variante `release` no permite HTTP. El backend no está incluido aquí.
+1.
+Pantallas y Vistas (Capa UI / Activities):
+◦
+MainActivity: Maneja la pantalla de Inicio de Sesión.
+◦
+RegistroActivity: Gestiona el flujo de creación de nuevas cuentas.
+◦
+TareasActivity: Pantalla principal que muestra el listado interactivo, tarjetas de tareas (MaterialCardView), diálogo flotante (BottomSheetDialog) y escucha eventos de los sensores físicos (Acelerómetro, Sensor de Luz y Giroscopio).
+◦
+ConfiguracionActivity: Ajustes de usuario (modo oscuro, idioma, notificaciones) y diagnóstico de red HTTP.
+2.
+Lógica de Presentación (ViewModel /  TareasViewModel.kt):
+◦
+Administra y expone el estado reactivo de la interfaz utilizando LiveData (búsquedas en vivo, filtros por estado, ordenamiento por prioridad/fecha y control de papelera) sin tocar la base de datos ni la red directamente.
+3.
+Capa de Dominio y Repositorio ( TareaRepository.kt /  AuthRepository.kt):
+◦
+Implementa la estrategia Offline-First. Coordina de forma transparente las operaciones locales en Room DB con la sincronización en el servidor backend en hilos de fondo (Executors y coroutines), permitiendo que la app funcione con o sin conexión a internet.
+4.
+Base de Datos Local ( AppDatabase.kt / Room DB v6):
+◦
+Define la base de datos SQLite local db_todolist, las entidades TareaEntity y UsuarioEntity, las consultas dinámicas en TareaDao (búsquedas, ordenamiento, papelera con eliminada = 1) y los triggers SQL de validación.
+5.
+Conexión de Red HTTP (com.example.todolist.api):
+◦
+RetrofitProvider: Instancia el cliente HTTP Retrofit 2 con GsonConverterFactory.
+◦
+TodoApiService: Define los 6 endpoints REST (GET, POST, PATCH, DELETE para usuarios y tareas).
+◦
+TodoApiRepository: Encapsula la comunicación de red y traduce respuestas HTTP a excepciones tipadas (ApiHttpException).
+◦
+ApiModels: Objetos DTO de transferencia de datos de la API.
+6.
+Preferencias del Usuario ( AppSettingsRepository.kt &  LocalPreferences.kt):
+◦
+Gestiona el guardado asíncrono del Modo Oscuro, idioma y notificaciones mediante Jetpack PreferencesDataStore y SharedPreferences.
 
-## Evidencia pendiente para la entrega
 
-La compilación y las pruebas unitarias se pueden ejecutar con los comandos anteriores. La consulta en vivo requiere una URL configurada y una cuenta del backend; este repositorio Android no incluye el servicio Node/Express/Prisma, y el backend no implementa autorización/token. La instalación y demostración de acelerómetro/giroscopio requieren un dispositivo físico; deben comprobarse y documentarse manualmente. También deben reunirse por separado las evidencias del APK instalado y de los requisitos de colaboración de Git (ramas, commits y PR por integrante); no se certifican desde este repositorio.
+
+-- Modelo De Datos --
+
+El apartado de Tareas Guarda:
+Titulo
+Descripción
+Estado
+Prioridad
+Categoría
+
+El Apartado de Usuarios Guarda:
+id
+Nombre Completo
+Correo
+Photo URL
+
+-- Sensores Aplicados --
+Giroscopio 
+Cambio de color claro a oscuro dependiendo la luz del sensor
+Eliminación de tareas por agitación.   
+
+
+
+
+
